@@ -1,5 +1,6 @@
+import Link from "next/link";
 import type { Ref } from "react";
-import { splitReply, type ReplyItem } from "../replyText";
+import { replyQuoteHref, splitReply, type ReplyItem } from "../replyText";
 
 function ItemList({ items }: { items: ReplyItem[] }) {
   return (
@@ -29,9 +30,18 @@ export function ReplyText({ text, isPast = false, ref }: ReplyTextProps) {
       <div ref={ref} role={isPast ? undefined : "status"}
         className={isPast ? "text-[15px] leading-[1.6] text-foreground-muted" : "space-y-2 text-[16px] leading-[1.65] text-foreground"}>
         {isPast && <span className="sr-only">펫 에이전트: </span>}
-        {parts.map((part, index) => (
-          <p key={index} className={part.isKey && !isPast ? "text-[20px] font-bold leading-[1.45] tracking-[-0.025em]" : undefined}>{part.text}</p>
-        ))}
+        {parts.map((part, index) => {
+          const href = replyQuoteHref(part.text);
+          return href ? (
+            <p key={index}>
+              <Link href={href} className="inline-flex min-h-11 items-center font-semibold text-brand underline underline-offset-4">
+                견적 확인
+              </Link>
+            </p>
+          ) : (
+            <p key={index} className={part.isKey && !isPast ? "text-[20px] font-bold leading-[1.45] tracking-[-0.025em]" : undefined}>{part.text}</p>
+          );
+        })}
         {compared.length > 0 && <ItemList items={compared} />}
       </div>
       {passed.length > 0 && (

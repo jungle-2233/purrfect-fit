@@ -65,7 +65,11 @@ def load_collections(db: Session, root: Path) -> tuple[PlaceSyncLog, dict, dict 
 
 
 def _verified(db: Session, root: Path) -> tuple[dict, dict]:
-    log, current, previous = load_collections(db, root)
+    summary, report, _ = _verify_report(db, root, *load_collections(db, root))
+    return summary, report
+
+
+def _verify_report(db, root, log, current, previous, *, daily=False):
     if log.report_key != f"{log.id}/report.json":
         raise ValueError("비교 보고서 경로 불일치")
     saved = json.loads((root / log.report_key).read_bytes())
@@ -77,14 +81,16 @@ def _verified(db: Session, root: Path) -> tuple[dict, dict]:
     counts = {key: report[key] for key in ("deltaCounts", "placeCounts", "licenseCounts")}
     if any(log.counts[key] != value for key, value in counts.items()):
         raise ValueError("실행 이력과 비교 집계 불일치")
-    if reason := policy.stop_reason(report):
+    if reason := policy.stop_reason(report, daily=daily):
         raise ValueError(reason)
+    if daily and log.error_summary and log.error_summary.startswith("신규 포함 대량 변경"):
+        raise ValueError(log.error_summary)
     return {
         "runId": str(log.id),
         "status": log.status,
         "baseline": previous is None,
         **counts,
-    }, report
+    }, report, places
 
 
 def inspect_latest(db: Session, root: Path) -> dict:
@@ -226,9 +232,15 @@ def _update(db, report, plan, targets):
 
 
 def apply_plan(db: Session, root: Path, run_id: UUID, plan: dict[str, dict]) -> PlaceSyncLog:
+    return _apply_plan(db, root, run_id, plan)
+
+
+def _apply_plan(db, root, run_id, plan, *, automatic=None):
     """전용 세션에서 후속 갱신기가 선정한 값만 검증한다. 실패도 기록하고 커밋한다."""
     _lock(db)
     manifest = {"job": policy.APPLY_JOB, "runId": str(run_id)}
+    if automatic:
+        manifest["refreshMode"] = automatic
     log = PlaceSyncLog(
         mode="apply", status="running", started_at=datetime.now(UTC), input_manifest=manifest
     )
@@ -253,7 +265,9 @@ def apply_plan(db: Session, root: Path, run_id: UUID, plan: dict[str, dict]) -> 
                 .with_for_update()
                 .execution_options(populate_existing=True)
             ).all()
-            summary, report = _verified(db, root)
+            summary, report, _ = _verify_report(
+                db, root, *load_collections(db, root), daily=bool(automatic)
+            )
             if summary["runId"] != str(run_id):
                 raise ValueError("최신 수집 이력 불일치")
             backup = _update(db, report, plan, targets)

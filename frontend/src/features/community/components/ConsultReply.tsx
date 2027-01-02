@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode, type Ref } from "react";
 import { allergyNote, pastConsult } from "../consultText";
 import type { Consult } from "../types";
-import { cardStyle } from "./styles";
+import { cardStyle, replySide } from "./styles";
 
 const myWord = "ml-auto w-fit max-w-[88%] rounded-[20px] rounded-br-[5px] bg-brand px-[18px] py-[11px] text-[16px] font-semibold wrap-anywhere whitespace-pre-line text-white";
 
@@ -21,7 +21,7 @@ export function PetNotes({ reply, sent }: { reply: Consult; sent: Consult[] }) {
   const past = pastConsult(reply, sent);
   if (!allergy && !past) return null;
   return (
-    <section className={cardStyle}>
+    <section className={`${cardStyle} ${replySide}`}>
       <h2 className="text-[17px] font-bold tracking-[-0.02em] break-keep">{reply.pet.name} 정보로 알려 드려요</h2>
       {allergy && <p className="mt-2 text-[14px] break-keep">{allergy}</p>}
       {past && <PastConsult key={past.consultId} consult={past} />}
@@ -60,13 +60,13 @@ function PastConsult({ consult: { question, vetAnswer, followUp, followUpAnswer 
 export function ReplyCard({ consult: { aiAnswer, aiSources }, children }: { consult: Consult; children?: ReactNode }) {
   return (
     <>
-      <section aria-label="안내" role="status" className={cardStyle}>
+      <section aria-label="안내" role="status" className={`w-fit ${cardStyle} ${replySide}`}>
         <p className="w-fit rounded-full bg-brand px-2.5 py-0.5 text-[12px] font-bold text-white">안내</p>
         <p className="mt-2 text-[16px] leading-[1.55] font-semibold break-keep whitespace-pre-line">{aiAnswer}</p>
       </section>
       {children}
       {aiSources.length > 0 && (
-        <section className={cardStyle}>
+        <section className={`${cardStyle} ${replySide}`}>
           <h2 className="text-[17px] font-bold tracking-[-0.02em]">참고한 자료</h2>
           <ul className="mt-3 flex flex-col gap-4">
             {aiSources.map(({ sourceId, title, publisher, url, summary }) => (

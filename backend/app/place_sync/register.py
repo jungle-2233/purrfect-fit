@@ -71,7 +71,9 @@ def register_new(db: Session, run_id: UUID, current: dict, report: dict) -> tupl
     places = place_index(db)
     peers = EvidenceIndex({k: r for k, r in records.items() if r["status"] == "active"})
     reasons = {k: _reason(k, records[k], places, peers) for k in targets}
-    blocked = policy.stop_reason(report, new_count=sum(v is None for v in reasons.values()))
+    blocked = policy.stop_reason(
+        report, new_count=sum(v is None for v in reasons.values()), daily=True
+    )
     audit = PlaceSyncLog(
         mode="apply",
         status="running",
