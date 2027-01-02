@@ -61,5 +61,5 @@ def get_sizes(product_id: UUID, db: DbSession, user: CurrentUserStrict) -> SizeR
 def approve_sizes(
     product_id: UUID, data: SizeTableInput, db: DbSession, user: CurrentUserStrict
 ) -> None:
-    """사진을 보고 확인하거나 직접 적은 사이즈를 저장한다. 이미 저장된 사이즈는 못 고친다."""
+    """사진을 보고 확인하거나 직접 적은 사이즈를 저장한다. 이미 저장된 사이즈는 고친다."""
     product_sizes.approve_sizes(db, user.user_id, product_id, data)

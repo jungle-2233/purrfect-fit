@@ -276,15 +276,96 @@ def test_approve_saves_everything_at_once(db, shop):
     reply = shop.put(url, json=unsure)
     assert reply.status_code == 204, reply.text
     db.expire_all()
-    assert (check.status, check.resolved_at is not None) == ("approved", True)
+    assert (check.status, check.resolved_at is not None) == ("modified", True)
     assert "S: 목 없음, 가슴 34, 등 24" in check.applied_value
     assert db.get_one(Product, product_id).size_measure_type is None
     sizes = sizes_of(db, product_id)
     assert (sizes["M"].neck_min_cm, sizes["M"].neck_cm) == (28, 30)
     linked = select(ProductOption.size_id).where(ProductOption.product_id == product_id)
     assert set(db.scalars(linked)) == {size.id for size in sizes.values()}
-    assert shop.put(url, json=SIZES).status_code == 409
     assert shop.get(url).json()["status"] == "saved"
+
+
+def test_saved_sizes_can_be_fixed(client, db, shop):
+    """저장한 값을 불러와 고친다. 안 고친 칸과 사이즈 번호는 그대로다."""
+    product_id = created(shop, sizes=SIZES)
+    url = f"/api/seller/products/{product_id}/sizes"
+    before = sizes_of(db, product_id)
+    before["M"].neck_min_cm, before["M"].neck_cm = 28, 30  # 목을 조이는 옷
+    db.flush()
+    review = shop.get(url).json()
+    assert [(row["neck"], row["chest"]) for row in review["rows"]] == [("", "34"), ("28~30", "40")]
+    fixed = {"measureType": review["measureType"], "rows": review["rows"]}
+    fixed["rows"][0]["chest"] = "36"
+    fixed["rows"][1]["back"] = ""
+    assert open_shop(db, "다른 가게").put(url, json=fixed).status_code == 404
+    reply = shop.put(url, json=fixed)
+    assert reply.status_code == 204, reply.text
+    db.expire_all()
+    after = sizes_of(db, product_id)
+    assert {label: size.id for label, size in after.items()} == {
+        label: size.id for label, size in before.items()
+    }
+    assert (after["S"].chest_cm, after["M"].back_cm) == (36, None)
+    assert (after["M"].neck_min_cm, after["M"].neck_cm) == (28, 30)
+    shown = client.get(f"/api/products/{product_id}").json()["sizes"]
+    assert [size["chestCm"] for size in shown] == [36, 40]
+    fixed["rows"][0]["chest"] = "16"
+    assert shop.put(url, json=fixed).status_code == 422
+    db.expire_all()
+    assert sizes_of(db, product_id)["S"].chest_cm == 36
+
+
+def test_fix_sizes_ai_saved(db, shop):
+    """AI가 저절로 저장하며 빼놓은 사이즈는 비워 두거나 채울 수 있다."""
+    product_id = created(shop)
+    row = SizeRow("M", (None, None), (None, 40.0), (None, 29.0))
+    assert size_checks.save_table(db, product_id, SizeTable((row,), "garment"), []) == "saved"
+    url = f"/api/seller/products/{product_id}/sizes"
+    rows = shop.get(url).json()["rows"]
+    assert [(row["label"], row["chest"]) for row in rows] == [("M", "40"), ("S", "")]
+    rows[0]["chest"] = "42"
+    assert shop.put(url, json={"measureType": "garment", "rows": rows}).status_code == 204
+    assert list(sizes_of(db, product_id)) == ["M"]
+    check = db.scalar(
+        select(SellerAiInspection).where(SellerAiInspection.product_id == product_id)
+    )
+    db.refresh(check)
+    assert "M: 목 없음, 가슴 42, 등 29" in check.applied_value
+    rows[1] |= {"chest": "34", "back": "24"}
+    assert shop.put(url, json={"measureType": "garment", "rows": rows}).status_code == 204
+    db.expire_all()
+    assert sizes_of(db, product_id)["S"].chest_cm == 34
+    linked = select(ProductOption.size_id).where(ProductOption.product_id == product_id)
+    assert None not in set(db.scalars(linked))
+
+
+def test_undo_keeps_sizes_seller_saved(db, shop):
+    """AI가 저장한 값을 지우는 명령은 판매자가 고치거나 확인한 값을 지우지 않는다."""
+    fixed, confirmed = created(shop), created(shop)
+    row = SizeRow("M", (None, None), (None, 40.0), (None, 29.0))
+    assert size_checks.save_table(db, fixed, SizeTable((row,), "garment"), []) == "saved"
+    ask_check(db, confirmed)
+    db.commit()
+    for product_id in (fixed, confirmed):
+        url = f"/api/seller/products/{product_id}/sizes"
+        rows = shop.get(url).json()["rows"]
+        next(row for row in rows if row["label"] == "M")["chest"] = "42"
+        assert shop.put(url, json={"measureType": "garment", "rows": rows}).status_code == 204
+        assert not size_checks.undo(db, product_id)
+        db.expire_all()
+        assert sizes_of(db, product_id)["M"].chest_cm == 42
+        assert db.get_one(Product, product_id).size_measure_type == "garment"
+
+
+def test_rejected_check_stays_rejected(db, shop):
+    product_id = created(shop)
+    check = ask_check(db, product_id)
+    check.status = "rejected"
+    db.commit()
+    assert shop.put(f"/api/seller/products/{product_id}/sizes", json=SIZES).status_code == 204
+    db.refresh(check)
+    assert (check.status, check.applied_value) == ("rejected", None)
 
 
 def test_failed_approval_saves_nothing(db, shop, monkeypatch):
@@ -355,4 +436,11 @@ def test_shoes_keep_foot_sizes(client, db, shop):
         "foot_width_cm": (Decimal("3"), Decimal("3.5"), True, True),
     }
     assert sizes["S"].chest_cm is None
+
+    saved["rows"][0] |= {"footLength": "5", "footWidth": ""}
+    fixed = {"measureType": "body", "rows": saved["rows"]}
+    assert shop.put(url, json=fixed).status_code == 204
+    assert [(row["footLength"], row["footWidth"]) for row in shop.get(url).json()["rows"]] == [
+        ("5", ""), ("", "4"),
+    ]  # fmt: skip
     assert client.get(f"/api/products/{product_id}").json()["tags"] == ["shoes"]

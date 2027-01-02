@@ -234,11 +234,32 @@ def validate_selection(turn: ShoppingTurn, output: ShoppingAnswer) -> ShoppingAn
     if output.safety:
         return output
 
+    has_proposals = isinstance(output, EvaluationAnswer) and bool(output.proposals)
+    if output.action is None:
+        searches = turn.items.values() if turn.items else (turn.search,)
+        has_search_results = any(
+            search.answer and search.answer.result is not None for search in searches
+        )
+        if output.product_ids or output.item_picks or output.check_ids or has_proposals:
+            action = "results"
+        elif output.has_follow_up_question() or output.measurement_target is not None:
+            action = "ask"
+        elif has_search_results and not output.stock_action:
+            action = "results"
+        else:
+            action = "reply"
+        output = output.model_copy(update={"action": action})
+
     ids = output.product_ids
     _validate_check_selection(turn, output)
     if output.action != "results":
-        if ids or output.item_picks or (isinstance(output, EvaluationAnswer) and output.proposals):
-            raise ModelRetry("조회 없이 특정 상품을 추천할 수 없어요. 일반적인 기준만 안내하세요.")
+        if has_proposals:
+            raise ModelRetry("action을 보내지 마세요. 추가 검토 내용은 proposals에 담으세요.")
+        if ids or output.item_picks:
+            raise ModelRetry(
+                "action을 보내지 마세요. 사용자에게 물을 내용은 follow_up_question에, "
+                "직접 권할 상품만 product_ids 또는 item_picks에 담으세요."
+            )
         return output
 
     try:

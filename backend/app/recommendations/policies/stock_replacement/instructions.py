@@ -11,7 +11,7 @@ def stock_instructions(ctx: RunContext[ShoppingTurn]) -> str:
     if not ctx.deps.stock:
         return ""
     return """[품절 교체]
-준비한 대안에 대한 답은 검색 없이 action=reply. 보기 동의는 stock_action=view,
+준비한 대안에 대한 답은 검색 없이 final_result로 답한다. 보기 동의는 stock_action=view,
 직전 제안에 조건 없이 명시적으로 동의할 때만 accept, 거절은 decline.
 교체안을 다시 보여 달라는 명시적 요청은 reoffer. 가격 질문·보류·새 조건·모호한 답은 null.
 동의와 실제 교체 완료를 구별한다. replacement_costs는 현재 수량과 옵션을 반영한 합계이며

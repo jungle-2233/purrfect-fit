@@ -5,7 +5,7 @@ AI가 두 번 똑같이 읽어 저절로 저장하는 일은 products/size_check
 
 import re
 from collections import defaultdict
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from decimal import Decimal
 from uuid import UUID
 
@@ -107,27 +107,22 @@ def get_review(db: Session, user_id: UUID, product_id: UUID) -> SizeReview:
     is_shoes = product_id in _shoes(db, [product])
     check = None if is_shoes else _pending(db, product_id)
     read = _read_lines(check.proposed_value if check else None)
-    measure_type: MeasureType | None = None
+    measure_type: MeasureType | None = product.size_measure_type if status == "saved" else None
     if check and (check.proposed_value or "").startswith("[옷 치수"):
         measure_type = "garment"
-    rows = [read.get(label, _read(label)) for label in _by_label(options)]
-    if status == "saved":
-        measure_type = product.size_measure_type
-        feet = _saved_feet(db, product_id)
-        rows = [
-            _read(
-                size.size_label,
-                _show(size.neck_min_cm, size.neck_cm),
-                _show(size.chest_min_cm, size.chest_cm),
-                _show(size.back_min_cm, size.back_cm),
-                *(_show(*feet.get((size.id, part), (None, None))) for part in FOOT_PARTS),
+    saved, feet = _saved_sizes(db, product_id), _saved_feet(db, product_id)
+    labels = list(_by_label(options, saved))
+    if saved:
+        labels.sort(
+            key=lambda label: (label not in saved, saved[label].sort_order if label in saved else 0)
+        )
+        read = {
+            label: _read(
+                label, *(_show(*_saved_cell(size, part, feet)) for part in (*PARTS, *FOOT_PARTS))
             )
-            for size in db.scalars(
-                select(ProductSize)
-                .where(ProductSize.product_id == product_id)
-                .order_by(ProductSize.sort_order)
-            )
-        ]
+            for label, size in saved.items()
+        }
+    rows = [read.get(label, _read(label)) for label in labels]
     photos = [product.s3_key, *(b.get("s3_key") for b in product.description or [])]
     return SizeReview(
         product_id=product_id,
@@ -142,27 +137,32 @@ def get_review(db: Session, user_id: UUID, product_id: UUID) -> SizeReview:
 
 
 def approve_sizes(db: Session, user_id: UUID, product_id: UUID, table: SizeTableInput) -> None:
-    """사이즈, 옵션 연결, 치수 기준, 확인 기록을 함께 저장한다. 하나라도 실패하면 모두 되돌린다."""
+    """사이즈, 옵션 연결, 치수 기준, 확인 기록을 함께 저장하거나 고친다.
+
+    하나라도 실패하면 모두 되돌린다.
+    """
     product = _find(db, user_id, product_id, lock=True)
     options = _options(db, product_id)
-    has_sizes = db.scalar(select(ProductSize.id).where(ProductSize.product_id == product_id))
-    if has_sizes or any(option.size_id is not None for option in options):
-        raise HTTPException(409, "이미 사이즈가 저장된 상품입니다.")
-    add_sizes(db, product, options, table)
-    if (check := _pending(db, product_id)) is not None:
-        check.status = "approved"
+    save_sizes(db, product, options, table)
+    if (check := _last_check(db, product_id)) is not None:
+        # approved로 두면 size_checks --undo가 AI가 저장한 값으로 보고 판매자 값을 지운다
+        check.status = "modified"
         check.applied_value = _as_text(table)
         check.decision_note = "판매자가 사진을 보고 사이즈표를 확인했어요."
         check.resolved_at = func.now()
     db.commit()
 
 
-def add_sizes(
+def save_sizes(
     db: Session, product: Product, options: Sequence[ProductOption], table: SizeTableInput
 ) -> None:
-    """사이즈를 넣고 옵션과 잇는다. 저장(commit)은 부르는 쪽이 한다."""
-    by_label = _by_label(options)
-    labels = [size_in_option(row.label) or row.label for row in table.rows]  # s → S
+    """사이즈를 넣거나 고치고 옵션과 잇는다. 저장(commit)은 부르는 쪽이 한다."""
+    saved = _saved_sizes(db, product.id)
+    by_label = _by_label(options, saved)
+    labels = [  # s → S
+        row.label if row.label in by_label else size_in_option(row.label) or row.label
+        for row in table.rows
+    ]
     if len(set(labels)) != len(labels) or set(labels) != set(by_label):
         raise HTTPException(422, "옵션에 있는 사이즈와 같은 사이즈만 적을 수 있습니다.")
     is_shoes = product.id in _shoes(db, [product])
@@ -171,44 +171,66 @@ def add_sizes(
         raise HTTPException(422, "신발은 발길이와 발볼만, 다른 옷은 목·가슴·등만 적을 수 있습니다.")
     if not any(getattr(row, part) for row in table.rows for part in parts):
         raise HTTPException(422, "치수를 하나 이상 적어 주세요.")
-    for order, (label, row) in enumerate(zip(labels, table.rows, strict=True)):
-        neck, chest, back = (_cell(row, part, table.measure_type) for part in PARTS)
-        if chest[1] is not None and back[1] is not None and chest[1] < back[1] * LEAST_CHEST:
+    feet = _saved_feet(db, product.id)
+    last_order = max((size.sort_order for size in saved.values()), default=-1)
+    is_same_basis = product.size_measure_type == table.measure_type
+    for order, (label, row) in enumerate(zip(labels, table.rows, strict=True), last_order + 1):
+        size = saved.get(label)
+        if size is None:
+            if saved and not any(getattr(row, part) for part in parts):
+                continue  # AI가 빼놓은 사이즈를 그대로 비워 두었다
+            size = ProductSize(product_id=product.id, size_label=label, sort_order=order)
+            db.add(size)
+            db.flush()
+        # 안 고친 칸은 그대로 둔다. 조이는 옷의 범위를 다시 저장하면 작은 값만 남기 때문이다
+        cells = {
+            part: _cell(row, part, table.measure_type)
+            for part in parts
+            if not is_same_basis or getattr(row, part) != _show(*_saved_cell(size, part, feet))
+        }
+        for part, cell in cells.items():
+            if part in FOOT_PARTS:
+                _save_foot(db, size, part, cell, feet)
+            else:
+                setattr(size, f"{part}_min_cm", cell[0])
+                setattr(size, f"{part}_cm", cell[1])
+        chest, back = size.chest_cm, size.back_cm
+        if (
+            ("chest" in cells or "back" in cells)
+            and chest is not None
+            and back is not None
+            and chest < back * LEAST_CHEST
+        ):
             raise HTTPException(
                 422,
                 f"{row.label}: 가슴둘레가 등길이보다 너무 작습니다. "
-                "펼쳐 놓고 잰 단면이면 2배로 적어 주세요.",
+                "펼쳐 놓고 쟀다면 단면을 골라 주세요.",
             )
-        size = ProductSize(
-            product_id=product.id,
-            size_label=label,
-            neck_min_cm=neck[0],
-            neck_cm=neck[1],
-            chest_min_cm=chest[0],
-            chest_cm=chest[1],
-            back_min_cm=back[0],
-            back_cm=back[1],
-            sort_order=order,
-        )
-        db.add(size)
-        db.flush()
-        for part in FOOT_PARTS:
-            low, high = _cell(row, part, table.measure_type)
-            if high is not None:
-                # 하한이 없으면 "이하 모두"라는 뜻이 되므로, 숫자가 하나면 양쪽에 같은 값을 넣는다
-                db.add(
-                    ProductSizeFitCondition(
-                        size_id=size.id,
-                        condition_code=f"{part}_cm",
-                        min_value=Decimal(str(high if low is None else low)),
-                        max_value=Decimal(str(high)),
-                        min_inclusive=True,
-                        max_inclusive=True,
-                    )
-                )
         for option in by_label[label]:
             option.size_id = size.id
     product.size_measure_type = table.measure_type
+
+
+def _save_foot(
+    db: Session,
+    size: ProductSize,
+    part: str,
+    cell: Cell,
+    feet: Mapping[tuple[UUID, str], ProductSizeFitCondition],
+) -> None:
+    low, high = cell
+    row = feet.get((size.id, part))
+    if high is None:
+        if row is not None:
+            db.delete(row)
+        return
+    if row is None:
+        row = ProductSizeFitCondition(size_id=size.id, condition_code=f"{part}_cm")
+        db.add(row)
+    # 하한이 없으면 "이하 모두"라는 뜻이 되므로, 숫자가 하나면 양쪽에 같은 값을 넣는다
+    row.min_value = Decimal(str(high if low is None else low))
+    row.max_value = Decimal(str(high))
+    row.min_inclusive = row.max_inclusive = True
 
 
 def _cell(row: SizeInput, part: str, measure_type: str | None) -> Cell:
@@ -262,7 +284,12 @@ def _shoes(db: Session, products: Collection[Product]) -> set[UUID]:
     }
 
 
-def _saved_feet(db: Session, product_id: UUID) -> dict[tuple[UUID, str], Cell]:
+def _saved_sizes(db: Session, product_id: UUID) -> dict[str, ProductSize]:
+    mine = select(ProductSize).where(ProductSize.product_id == product_id)
+    return {size.size_label: size for size in db.scalars(mine.order_by(ProductSize.sort_order))}
+
+
+def _saved_feet(db: Session, product_id: UUID) -> dict[tuple[UUID, str], ProductSizeFitCondition]:
     rows = db.scalars(
         select(ProductSizeFitCondition)
         .join(ProductSize, ProductSize.id == ProductSizeFitCondition.size_id)
@@ -271,13 +298,20 @@ def _saved_feet(db: Session, product_id: UUID) -> dict[tuple[UUID, str], Cell]:
             ProductSizeFitCondition.condition_code.in_([f"{part}_cm" for part in FOOT_PARTS]),
         )
     )
-    return {
-        (row.size_id, row.condition_code.removesuffix("_cm")): (
-            None if row.min_value is None else float(row.min_value),
-            None if row.max_value is None else float(row.max_value),
-        )
-        for row in rows
-    }
+    return {(row.size_id, row.condition_code.removesuffix("_cm")): row for row in rows}
+
+
+def _saved_cell(
+    size: ProductSize, part: str, feet: Mapping[tuple[UUID, str], ProductSizeFitCondition]
+) -> Cell:
+    if part not in FOOT_PARTS:
+        return getattr(size, f"{part}_min_cm"), getattr(size, f"{part}_cm")
+    if (row := feet.get((size.id, part))) is None:
+        return None, None
+    return (
+        None if row.min_value is None else float(row.min_value),
+        None if row.max_value is None else float(row.max_value),
+    )
 
 
 def _options(db: Session, product_id: UUID) -> list[ProductOption]:
@@ -287,12 +321,33 @@ def _options(db: Session, product_id: UUID) -> list[ProductOption]:
     return list(db.scalars(mine.order_by(ProductOption.sort_order, ProductOption.id)))
 
 
-def _by_label(options: Sequence[ProductOption]) -> dict[str, list[ProductOption]]:
-    """사이즈 이름마다 옵션. 옵션에 S, M 같은 말이 없으면 옵션 이름을 그대로 쓴다."""
+def _by_label(
+    options: Sequence[ProductOption], saved: Mapping[str, ProductSize]
+) -> dict[str, list[ProductOption]]:
+    """사이즈 이름마다 옵션. 이미 이은 사이즈의 이름을 먼저 쓰고, 옵션에 S, M 같은 말이 없으면
+    옵션 이름을 그대로 쓴다."""
+    linked = {size.id: label for label, size in saved.items()}
     groups: dict[str, list[ProductOption]] = defaultdict(list)
     for option in options:
-        groups[size_in_option(option.name) or option.name].append(option)
+        label = linked.get(option.size_id) if option.size_id else None
+        groups[label or size_in_option(option.name) or option.name].append(option)
     return groups
+
+
+def _last_check(db: Session, product_id: UUID) -> SellerAiInspection | None:
+    """사이즈를 저장하거나 고칠 때 함께 바꿀 기록. 확인을 기다리는 것이 먼저고, 거절한 것은 뺀다."""
+    return db.scalar(
+        select(SellerAiInspection)
+        .where(
+            SellerAiInspection.product_id == product_id,
+            *IS_SIZE,
+            SellerAiInspection.status != "rejected",
+        )
+        .order_by(
+            (SellerAiInspection.status == "pending").desc(), SellerAiInspection.created_at.desc()
+        )
+        .limit(1)
+    )
 
 
 def _pending(db: Session, product_id: UUID) -> SellerAiInspection | None:
