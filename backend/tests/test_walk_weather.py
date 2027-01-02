@@ -25,6 +25,7 @@ def sky(monkeypatch):
         code: int | None = 63
         now = 10_000.0
         calls = 0
+        broken = {}  # 답에서 바꿔 끼울 부분
 
         def open(self, url, timeout):
             self.calls += 1
@@ -36,7 +37,8 @@ def sky(monkeypatch):
                 "time": [noon, noon + 3600, noon + 7200], "weather_code": [71, 1234, 0],
                 "temperature_2m": [-3.0, 1.0, None], "is_day": [1, 1, 1],
             }  # fmt: skip
-            return io.BytesIO(json.dumps({"current": current, "hourly": hourly}).encode())
+            reply = {"current": current, "hourly": hourly} | self.broken
+            return io.BytesIO(json.dumps(reply).encode())
 
     fake = Sky()
     monkeypatch.setattr(weather, "kept", weather.Kept())
@@ -121,3 +123,15 @@ def test_old_forecast_is_dropped_when_server_stays_down(sky):
     assert forecast()
     sky.now += weather.TOO_OLD
     assert forecast() is None
+
+
+@pytest.mark.parametrize("hourly", [None, {}, [], {
+    "time": [0, 3600], "weather_code": [0], "temperature_2m": [1.0], "is_day": [1],
+}])  # fmt: skip
+def test_broken_forecast_keeps_current_weather(client, sky, hourly):
+    assert forecast()
+    sky.broken = {"hourly": hourly}
+    sky.code = 0
+    sky.now += weather.KEEP
+    assert client.get(URL).json()["weather"]["sky"] == "clear"
+    assert forecast() is None and sky.calls == 2
